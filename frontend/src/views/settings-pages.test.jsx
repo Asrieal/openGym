@@ -7,6 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { PAGES, PAGE_IDS, ROOT_GROUPS, SEARCH, pageVisible, onRoot, searchSettings, pageTrail, fold } from './settings-pages.js'
+import { activeSeason } from '../lib/seasonal.js'
+import { adventOpenable } from '../lib/advent.js'
+import { hasMotion } from '../lib/shake.js'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
@@ -74,6 +77,7 @@ afterEach(() => {
   act(() => root.unmount())
   host.remove()
   delete navigator.vibrate
+  vi.useRealTimers()
 })
 
 const mount = (page = null, find = null, via = null) => act(() => root.render(<Settings page={page} find={find} via={via} />))
@@ -275,6 +279,21 @@ describe('the search lands on a row', () => {
     ...guestWeb, user: mocks.user, mobile: mocks.MOBILE, pushOK: !mocks.MOBILE && mocks.push,
     reminderOn: !!mocks.S.reminder?.on, nudge: !!mocks.S.reminder?.nudge, autoBackup: !!mocks.S.autoBackup,
     synced: !!mocks.sync, installTip: !mocks.MOBILE, hasMedia: false, wakeOK: true,
+    hasMotion: hasMotion(), adventAvailable: activeSeason(mocks.S) === 'christmas' && adventOpenable(),
+  })
+  it('indexes the December rows while they are available', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 7, 12))
+    const searchable = (title, ctx = ctxNow()) => searchSettings(title, ctx, s => s).some(h => h.title === title)
+    mount('themes')
+    expect(titles()).toContain('Shake for a snow globe')
+    expect(titles()).toContain('Advent calendar')
+    expect(searchable('Shake for a snow globe')).toBe(true)
+    expect(searchable('Advent calendar')).toBe(true)
+    expect(searchable('Shake for a snow globe', { ...ctxNow(), hasMotion: false })).toBe(false)
+    vi.setSystemTime(new Date(2027, 0, 7, 12))
+    expect(searchable('Shake for a snow globe')).toBe(false)
+    expect(searchable('Advent calendar')).toBe(false)
   })
   for (const [name, setUp] of Object.entries(scenarios)) it(name, async () => {
     setUp()

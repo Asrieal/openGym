@@ -494,6 +494,8 @@ export default function Settings({ page = null, find = null, via = null, entryKe
     library: libraryOn(config, user),
     rotation: scheduleModeOf(S) === 'rotation' && !externalQ,
     spokenCues: S.spokenCues === true,
+    hasMotion: hasMotion(),
+    adventAvailable: activeSeason(S) === 'christmas' && adventOpenable(),
     // Settings → Modules: which feature areas are on (pageVisible and the search ask it).
     mod: id => isOn(S, id),
   }
@@ -1252,14 +1254,14 @@ export default function Settings({ page = null, find = null, via = null, entryKe
           </Row>}
           {/* The snow globe (lib/shake.js): only where there is a motion sensor to shake. iOS asks for
               it from this tap; in the iPhone app that is granted without a prompt. */}
-          {th.shakeTitle && hasMotion() && <Row icon="snowflake" iconTint="var(--blue)" title={t(th.shakeTitle)} subtitle={t(th.shakeNote)}>
+          {th.shakeTitle && ctx.hasMotion && <Row icon="snowflake" iconTint="var(--blue)" title={t(th.shakeTitle)} subtitle={t(th.shakeNote)}>
             <Switch aria-label={t(th.shakeTitle)} checked={S.seasonal?.[th.id + 'Shake'] !== false}
               onChange={v => { if (v) askMotion(); set(th.id + 'Shake', v) }} />
           </Row>}
         </Section>
       })}
       {/* Christmas: the advent calendar, for all of December (lib/advent.js), from the theme's chunk. */}
-      {activeSeason(S) === 'christmas' && adventOpenable() && <Section>
+      {ctx.adventAvailable && <Section>
         <Row icon="tree" iconTint="var(--green)" title={t('Advent calendar')}
           subtitle={t('{0} of 24 doors open', adventOf(S).opened.length)} accessory="chevron"
           onClick={() => openSeasonal('christmas', 'advent')} />

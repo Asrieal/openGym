@@ -17,6 +17,11 @@ on:
   push:
     branches: [main, stores, watch, 'ci-*']
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -39,13 +44,13 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      frontend: ${{ steps.f.outputs.frontend == 'true' || github.event_name == 'workflow_dispatch' }}
-      api: ${{ steps.f.outputs.api == 'true' || github.event_name == 'workflow_dispatch' }}
-      mcp: ${{ steps.f.outputs.mcp == 'true' || github.event_name == 'workflow_dispatch' }}
+      frontend: ${{ steps.f.outputs.frontend == 'true' || github.event_name == 'workflow_dispatch' || inputs.release }}
+      api: ${{ steps.f.outputs.api == 'true' || github.event_name == 'workflow_dispatch' || inputs.release }}
+      mcp: ${{ steps.f.outputs.mcp == 'true' || github.event_name == 'workflow_dispatch' || inputs.release }}
       images: ${{ steps.f.outputs.images == 'true' || github.event_name == 'workflow_dispatch' }}
       android: ${{ steps.f.outputs.android == 'true' || github.event_name == 'workflow_dispatch' }}
-      catalogue: ${{ steps.f.outputs.catalogue == 'true' || github.event_name == 'workflow_dispatch' }}
-      routines: ${{ steps.f.outputs.routines == 'true' || github.event_name == 'workflow_dispatch' }}
+      catalogue: ${{ steps.f.outputs.catalogue == 'true' || github.event_name == 'workflow_dispatch' || inputs.release }}
+      routines: ${{ steps.f.outputs.routines == 'true' || github.event_name == 'workflow_dispatch' || inputs.release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
