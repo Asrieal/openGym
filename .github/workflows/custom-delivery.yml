@@ -47,6 +47,9 @@ jobs:
     needs: [delivery-config, release-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      artifact-id: ${{ steps.release.outputs.artifact-id }}
+      artifact-digest: ${{ steps.release.outputs.artifact-digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -80,8 +83,8 @@ jobs:
           cd "$bundle"
           sha256sum compose.yml deploy.sh revision images.tar.gz > SHA256SUMS
           tar -cf "$RUNNER_TEMP/release.tar" compose.yml deploy.sh revision images.tar.gz SHA256SUMS
-          test "$(wc -c < "$RUNNER_TEMP/release.tar")" -lt 1000000000
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        id: release
         with:
           name: opengym-release
           path: ${{ runner.temp }}/release.tar
@@ -99,16 +102,13 @@ jobs:
       group: opengym-production
       cancel-in-progress: false
     permissions:
+      actions: read
       contents: read
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        with:
-          name: opengym-release
-          path: ${{ runner.temp }}/delivery
       - name: Install pinned Alibaba Cloud Workbench CLI
         run: |
           cd "$RUNNER_TEMP"
@@ -125,6 +125,8 @@ jobs:
       - name: Deliver through Workbench and check the live API
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_ARTIFACT_ID: ${{ needs.build.outputs.artifact-id }}
+          RELEASE_ARTIFACT_DIGEST: ${{ needs.build.outputs.artifact-digest }}
           ECS_INSTANCE_ID: ${{ vars.ECS_INSTANCE_ID }}
           ECS_REGION: ${{ vars.ECS_REGION }}
           ECS_USER: ${{ vars.ECS_USER }}
@@ -147,4 +149,4 @@ jobs:
             sts_token:(env.ALIBABA_CLOUD_SECURITY_TOKEN | select(length > 0))
           }}}' > ~/.workbench/config.json
           workbench version
-          bash deploy/alibaba/deliver.sh "$RUNNER_TEMP/delivery/release.tar"
+          bash deploy/alibaba/deliver.sh "$RELEASE_ARTIFACT_ID" "$RELEASE_ARTIFACT_DIGEST" "$GITHUB_SHA"

@@ -42,7 +42,7 @@ gh pr create --repo Asrieal/openGym --base custom --head "$(git branch --show-cu
 
 ## GitHub 到 ECS
 
-`custom` 更新后，工作流用上游的测试定义重新检查实际合并提交。通过后，工作流构建 Linux x86-64 的 API 和 Web 镜像，用 Compose 启动并请求 `/api/health`，把有 SHA-256 校验清单的发布包保存在工作流的 `opengym-release` artifact 中，有效期 14 天。发布包经 Alibaba Cloud Workbench 上传，ECS 从本地加载镜像。
+`custom` 更新后，工作流用上游的测试定义重新检查实际合并提交。通过后，工作流构建 Linux x86-64 的 API 和 Web 镜像，用 Compose 启动并请求 `/api/health`，把有 SHA-256 校验清单的发布包保存在工作流的 `opengym-release` artifact 中，有效期 14 天。Workbench 将 GitHub 的短期下载地址交给 ECS。ECS 下载并校验 artifact，再从本地加载镜像。
 
 在 fork 的 GitHub 设置里完成一次配置。
 
@@ -83,18 +83,23 @@ gh pr create --repo Asrieal/openGym --base custom --head "$(git branch --show-cu
 
 ### 手动通过 Workbench 发布
 
-手动交付可下载上述 artifact 压缩包，解压得到 `release.tar`，再通过本机已认证的 Workbench 运行。
+自动部署关闭时，可用本机已登录的 GitHub CLI 和 Workbench 交付一次成功运行的发布包。在 GitHub Actions 打开该运行，取得运行 ID 与提交 SHA，填入下面的占位符。
 
 ```bash
-ECS_INSTANCE_ID=i-your-instance ECS_REGION=cn-hangzhou \
-  bash deploy/alibaba/deliver.sh ./release.tar
+repo=Asrieal/openGym
+run_id='<GITHUB_RUN_ID>'
+revision='<GIT_COMMIT_SHA>'
+read -r artifact_id artifact_digest <<< "$(gh api "repos/$repo/actions/runs/$run_id/artifacts" \
+  --jq '.artifacts[] | select(.name == "opengym-release") | [.id,.digest] | @tsv')"
+GITHUB_REPOSITORY="$repo" ECS_INSTANCE_ID=i-your-instance ECS_REGION=cn-hangzhou \
+  bash deploy/alibaba/deliver.sh "$artifact_id" "$artifact_digest" "$revision"
 ```
 
 相关文档见 [GitHub 环境](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)、[阿里云 OIDC Action](https://github.com/aliyun/configure-aliyun-credentials-action) 和 [Workbench CLI](https://www.alibabacloud.com/help/en/ecs/user-guide/install-and-configure-workbench-cli-credentials)。
 
 ## ECS 初次配置与运维
 
-- 需要 Docker Engine、Docker Compose v2、Bash、curl 和 flock。将 [配置模板](../deploy/alibaba/app.env.example) 放到 `/opt/opengym/app.env`，权限为 `0600`。运行身份需要独立目录的写权限和 Docker 权限。
+- 需要 Docker Engine、Docker Compose v2、Bash、curl、unzip 和 flock。ECS 需要能通过 HTTPS 下载 GitHub Actions artifact。将 [配置模板](../deploy/alibaba/app.env.example) 放到 `/opt/opengym/app.env`，权限为 `0600`。运行身份需要独立目录的写权限和 Docker 权限。
 - Web 监听 `127.0.0.1:8080`。对外启用时，为自己的域名配置 HTTPS 反向代理，将流量转发至该地址，设置 `RP_ID=域名` 和 `ORIGIN=https://域名`。创建首个管理员时限制访问，创建后可设置 `INVITE_ONLY=1`。修改配置后可手动重新运行部署，使服务读取新配置。详见 [上游自托管指南](SELF_HOSTING.md)。
 - 数据保存在 `/opt/opengym/data`。更新前短暂停止 API 并备份到 `/opt/opengym/backups`，如新版本启动或健康检查失败，重新启动上一版容器。手动切回上一版时，执行 `bash /opt/opengym/current/deploy.sh rollback`。切换镜像会保留当前用户数据。跨版本的数据兼容性需要单独核验，必要时按备份恢复流程处理。定期归档备份，清理镜像时保留 `current` 和 `previous` 对应的镜像。
 - openGym 代码采用 AGPL，部署修改版时要按许可证向服务用户提供对应源代码。动作媒体有独立授权，个人非商业 fork 按上游说明保留原样和署名，参见 [上游许可说明](../README.md#license)。
