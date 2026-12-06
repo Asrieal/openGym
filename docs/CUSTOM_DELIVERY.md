@@ -51,6 +51,38 @@ gh pr create --repo Asrieal/openGym --base custom --head "$(git branch --show-cu
 3. 在 `production` 环境添加变量 `ALIBABA_OIDC_PROVIDER_ARN`、`ALIBABA_DEPLOY_ROLE_ARN`、`ECS_INSTANCE_ID`、`ECS_REGION`。`ECS_USER` 默认 `root`，可改成 Workbench 允许使用且具备部署目录和 Docker 权限的用户。
 4. ECS 准备好后，将仓库级 Actions 变量 `OPENGYM_DEPLOY_ENABLED` 设置为 `true`，后续合并将自动部署。可在 **Custom delivery → Run workflow** 选择 `custom`、勾选 `deploy` 后手动发布同一分支。
 
+### 阿里云管理员配置 OIDC
+
+1. 在 RAM 控制台打开 **身份管理 → 身份提供商 → 角色 SSO → OIDC**。创建或复用 GitHub 提供商，颁发者 URL 填 `https://token.actions.githubusercontent.com`，客户端 ID 填 `sts.aliyuncs.com`。复制提供商 ARN。
+2. 在 **身份管理 → 角色** 创建专用角色（例如 `opengym-github-production`）。用角色信任策略编辑器填入下列策略，将 `<OIDC_PROVIDER_ARN>` 替换为上一步的值。复制角色 ARN。
+
+```json
+{
+  "Version": "1",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": { "Federated": "<OIDC_PROVIDER_ARN>" },
+      "Action": "sts:AssumeRole",
+      "Condition": {
+        "StringEquals": {
+          "oidc:iss": ["https://token.actions.githubusercontent.com"],
+          "oidc:aud": ["sts.aliyuncs.com"],
+          "oidc:sub": ["repo:Asrieal/openGym:environment:production"]
+        }
+      }
+    }
+  ]
+}
+```
+
+3. 将目标实例的 Workbench 登录和关闭会话权限授予该角色。参照阿里云 Workbench CLI 文档里的 `LoginECSInstance` 和 `EndSessions`。如果实例通过云助手建立会话，按官方文档补充 `ecs:DescribeCloudAssistantStatus` 和 `ecs:StartTerminalSession`；文件传输使用 Workbench 自带通道。现有 Workbench 服务关联角色可复用。
+4. 把两个 ARN 填入 GitHub `production` 环境变量 `ALIBABA_OIDC_PROVIDER_ARN` 和 `ALIBABA_DEPLOY_ROLE_ARN`，再打开仓库级 `OPENGYM_DEPLOY_ENABLED`，从 `custom` 手动发起一次部署验证。GitHub 通过 OIDC 获取短期 STS 凭证。
+
+参见 [阿里云 RAM 信任策略配置](https://www.alibabacloud.com/help/en/ram/user-guide/create-a-ram-role-for-a-trusted-idp) 和 [Workbench CLI 权限说明](https://www.alibabacloud.com/help/en/ecs/user-guide/install-and-configure-workbench-cli-credentials)。
+
+### 手动通过 Workbench 发布
+
 手动交付可下载上述 artifact 压缩包，解压得到 `release.tar`，再通过本机已认证的 Workbench 运行。
 
 ```bash
