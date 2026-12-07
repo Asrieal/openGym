@@ -3,7 +3,29 @@ set -Eeuo pipefail
 umask 077
 
 root=/opt/opengym
-operation=${1:?Usage: deploy.sh apply BUNDLE | rollback}
+operation=${1:?Usage: deploy.sh apply BUNDLE | rollback | check URL}
+
+check() {
+  local url=$1 headers
+  curl -fsS --max-time 10 "$url/api/health" || return
+  if [[ ${2:-} == mcp ]]; then
+    headers=$(curl -sS --max-time 10 -D - -o /dev/null \
+      -H 'Content-Type: application/json' \
+      -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' "$url/mcp") || return
+    if ! grep -Eq '^HTTP/[^ ]+ 401([[:space:]]|$)' <<< "$headers" ||
+      ! grep -Eiq '^WWW-Authenticate:[[:space:]]+Bearer([[:space:]]|$)' <<< "$headers"; then
+      echo "Expected a 401 Bearer challenge from $url/mcp" >&2
+      return 1
+    fi
+    curl -fsS --max-time 10 -o /dev/null "$url/.well-known/oauth-protected-resource/mcp" || return
+  fi
+}
+
+if [[ "$operation" == check ]]; then
+  check "${2:?Missing health-check URL}" mcp
+  exit
+fi
+
 export OPENGYM_ROOT="$root" OPENGYM_CONFIG="$root/app.env"
 if [[ ! -f "$OPENGYM_CONFIG" ]]; then
   echo "Missing $OPENGYM_CONFIG" >&2
@@ -20,15 +42,21 @@ compose() {
   sha=$(cat "$release/revision")
   [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || return 1
   OPENGYM_API_IMAGE="opengym-custom-api:$sha" OPENGYM_WEB_IMAGE="opengym-custom-web:$sha" \
+    OPENGYM_MCP_IMAGE="opengym-custom-mcp:$sha" \
     docker compose --project-name opengym-custom --project-directory "$root" \
     --env-file "$OPENGYM_CONFIG" -f "$release/compose.yml" "$@"
 }
 
 start() {
-  local address
-  compose "$1" up -d --no-build --pull never --wait --wait-timeout 150 || return
+  local address services
+  compose "$1" up -d --no-build --pull never --remove-orphans --wait --wait-timeout 150 || return
   address=$(compose "$1" port web 80) || return
-  curl --fail --silent --show-error --max-time 10 "http://$address/api/health"
+  services=$(compose "$1" config --services) || return
+  if grep -Fxq mcp <<< "$services"; then
+    check "http://$address" mcp
+  else
+    check "http://$address"
+  fi
 }
 
 current=$(readlink "$root/current" || true)
@@ -78,7 +106,7 @@ if ! start "$candidate"; then
   exit 1
 fi
 
-# Switch release pointers only after both containers and the API proxy pass.
+# Switch release pointers after the containers and the proxied checks pass.
 if [[ -n "$current" ]]; then
   ln -sfn -- "$current" "$root/previous"
 fi

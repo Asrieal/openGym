@@ -27,6 +27,7 @@ jobs:
         env:
           OPENGYM_API_IMAGE: opengym-custom-api:check
           OPENGYM_WEB_IMAGE: opengym-custom-web:check
+          OPENGYM_MCP_IMAGE: opengym-custom-mcp:check
         run: |
           bash -n deploy/alibaba/deploy.sh
           bash -n deploy/alibaba/deliver.sh
@@ -59,18 +60,21 @@ jobs:
         env:
           OPENGYM_API_IMAGE: opengym-custom-api:${{ github.sha }}
           OPENGYM_WEB_IMAGE: opengym-custom-web:${{ github.sha }}
+          OPENGYM_MCP_IMAGE: opengym-custom-mcp:${{ github.sha }}
         run: |
           docker buildx build --load --platform linux/amd64 --target default \
             --build-arg "VCS_REF=$GITHUB_SHA" -t "$OPENGYM_API_IMAGE" ./api
           docker buildx build --load --platform linux/amd64 --file web/Dockerfile \
             --build-arg "VCS_REF=$GITHUB_SHA" --build-arg "APP_BUILD=${GITHUB_SHA:0:12}" \
             -t "$OPENGYM_WEB_IMAGE" .
+          docker buildx build --load --platform linux/amd64 --file mcp/Dockerfile \
+            --build-arg "VCS_REF=$GITHUB_SHA" -t "$OPENGYM_MCP_IMAGE" .
           export OPENGYM_ROOT="$RUNNER_TEMP/opengym"
           export OPENGYM_CONFIG="$PWD/deploy/alibaba/app.env.example"
           compose=(docker compose --project-name opengym-smoke --env-file "$OPENGYM_CONFIG" -f deploy/alibaba/compose.yml)
           trap '"${compose[@]}" down' EXIT
           "${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 150
-          curl -fsS --max-time 10 "http://$("${compose[@]}" port web 80)/api/health"
+          bash deploy/alibaba/deploy.sh check "http://$("${compose[@]}" port web 80)"
 
       - name: Package the exact images and deploy files
         run: |
@@ -78,7 +82,7 @@ jobs:
           mkdir "$bundle"
           cp deploy/alibaba/{compose.yml,deploy.sh} "$bundle/"
           printf '%s\n' "$GITHUB_SHA" > "$bundle/revision"
-          docker image save "opengym-custom-api:$GITHUB_SHA" "opengym-custom-web:$GITHUB_SHA" |
+          docker image save "opengym-custom-api:$GITHUB_SHA" "opengym-custom-web:$GITHUB_SHA" "opengym-custom-mcp:$GITHUB_SHA" |
             gzip -1 > "$bundle/images.tar.gz"
           cd "$bundle"
           sha256sum compose.yml deploy.sh revision images.tar.gz > SHA256SUMS
@@ -122,7 +126,7 @@ jobs:
         with:
           oidc-provider-arn: ${{ vars.ALIBABA_OIDC_PROVIDER_ARN }}
           role-to-assume: ${{ vars.ALIBABA_DEPLOY_ROLE_ARN }}
-      - name: Deliver through Workbench and check the live API
+      - name: Deliver through Workbench and check the live API and MCP
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_ARTIFACT_ID: ${{ needs.build.outputs.artifact-id }}

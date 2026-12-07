@@ -6,6 +6,7 @@ services:
     environment:
       DATA_DIR: /data
       PORT: "3000"
+      MCP: "on"
     volumes:
       - ${OPENGYM_ROOT:?Set the deployment directory}/data:/data
   web:
@@ -21,3 +22,12 @@ services:
       BACKEND: api
       PORT: "3000"
       MEDIA_UPLOAD_MAX: ${MEDIA_UPLOAD_MAX:-112m}
+  mcp:
+    image: ${OPENGYM_MCP_IMAGE:?Set the MCP image}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_started
+    environment:
+      OPENGYM_API_URL: http://api:3000
+      ORIGIN: ${ORIGIN:?Set the application origin}
