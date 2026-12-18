@@ -224,6 +224,23 @@ test('CIMD: the document must name itself, list usable redirects and be a public
   assert.equal(oauth.describeRequest(new Map([[a.request.id, a.request]]), a.request.id).loopback, true);
 });
 
+test('CIMD: an administrator-pinned document applies only to its exact client', async () => {
+  oauth._clearCimdCache();
+  const id = 'https://chatgpt.com/oauth/client.json';
+  const redirect = 'https://chatgpt.com/connector_platform_oauth_redirect';
+  const pinnedDocument = { client_id: id, client_name: 'ChatGPT', redirect_uris: [redirect], token_endpoint_auth_method: 'none' };
+  const fetchDoc = async () => { throw new Error('unreachable'); };
+  const result = await oauth.resolveCimd(id, { pinnedDocument, fetchDoc });
+  assert.equal(result.ok, true);
+  assert.equal((await oauth.resolveCimd('https://other.example/client.json', { pinnedDocument, fetchDoc })).ok, false);
+  assert.equal((await oauth.resolveCimd(id, { pinnedDocument: { ...pinnedDocument, redirect_uris: ['http://other.example/'] }, fetchDoc })).ok, false);
+  const { c } = pkce();
+  const opts = { client: result.client };
+  const base = { client_id: id, response_type: 'code', code_challenge: c, code_challenge_method: 'S256' };
+  assert.equal(oauth.startAuthorize({}, q({ ...base, redirect_uri: redirect }), new Map(), Date.now(), opts).ok, true);
+  assert.equal(oauth.startAuthorize({}, q({ ...base, redirect_uri: 'https://other.example/callback' }), new Map(), Date.now(), opts).ok, false);
+});
+
 test('CIMD: a client that prefers a key but also supports none signs in as a public client (#1251)', async () => {
   oauth._clearCimdCache();
   // ChatGPT's document, as served at this address in 2026-11.
