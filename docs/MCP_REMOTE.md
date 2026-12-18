@@ -108,6 +108,13 @@ or plain-http openGym works with the token header from a local client such as Cl
 Claude Desktop's local servers, not as a connector; the app says so on that screen. Anthropic's
 traffic comes from `160.79.104.0/21` if you allowlist.
 
+If an instance cannot reach a connector's metadata host, the administrator may set
+`MCP_CIMD_PINNED_DOCUMENT` in the API container's environment to a single-line JSON copy of that
+client's metadata retrieved directly from its official HTTPS address. The document is used only
+for its exact `client_id` and must pass the normal metadata and redirect validation. Review and
+refresh the pinned document when the client changes its metadata, or remove the setting when
+connectivity is restored.
+
 ### Ask it
 
 "Make me three full-body routines with only bodyweight and a pull-up bar", "how did my bench go this

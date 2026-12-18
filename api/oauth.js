@@ -184,8 +184,11 @@ const CIMD_TTL_MS = 3600000;
  * their own); the default goes out over https with `lookup` (server.js passes the outbound guard,
  * so a document address on a private network is never fetched), five seconds, 5 KB, no redirects.
  */
-export async function resolveCimd(id, { fetchDoc, lookup, now = Date.now() } = {}) {
+export async function resolveCimd(id, { fetchDoc, lookup, pinnedDocument, now = Date.now() } = {}) {
   if (!isCimdId(id)) return { ok: false, error: 'not a client metadata document address' };
+  // An administrator may pin an independently retrieved document when the server cannot
+  // reach that specific client's host. Apply the same validation and exact redirect checks.
+  if (pinnedDocument?.client_id === id) return cimdClient(id, pinnedDocument);
   const hit = cimdCache.get(id);
   if (hit && now - hit.at < CIMD_TTL_MS) return hit.r;
   let doc;
